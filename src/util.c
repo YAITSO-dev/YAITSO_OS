@@ -75,7 +75,7 @@ int split_words(const char *s, char ***out, int *outn)
 
     const char *p = s;
     while (*p) {
-        while (*p == ' ' || *p == '\t') p++;
+        while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
         if (!*p) break;
 
         size_t bufcap = 64, buflen = 0;
@@ -84,7 +84,8 @@ int split_words(const char *s, char ***out, int *outn)
         int in_sq = 0, in_dq = 0;
         while (*p) {
             char c = *p;
-            if (!in_sq && !in_dq && (c == ' ' || c == '\t')) break;
+            if (!in_sq && !in_dq &&
+                (c == ' ' || c == '\t' || c == '\n' || c == '\r')) break;
 
             if (in_sq) {
                 if (c == '\'') { in_sq = 0; p++; continue; }
@@ -170,6 +171,40 @@ static int match_at(const char *s, size_t i, size_t n, const char *lit)
     return i + l <= n && !strncmp(s + i, lit, l);
 }
 
+/* s[i] == '$', s[i+1] == '('; возвращает индекс после парной ')'.
+ * Внутри учитываются кавычки и вложенные $(). */
+static size_t skip_dollar_paren(const char *s, size_t i, size_t n)
+{
+    i += 2;
+    int depth = 1;
+    while (i < n) {
+        char c = s[i];
+        if (c == '\\' && i + 1 < n) { i += 2; continue; }
+        if (c == '\'') {
+            i++;
+            while (i < n && s[i] != '\'') i++;
+            if (i < n) i++;
+            continue;
+        }
+        if (c == '"') {
+            i++;
+            while (i < n) {
+                if (s[i] == '\\' && i + 1 < n) { i += 2; continue; }
+                if (s[i] == '"') { i++; break; }
+                i++;
+            }
+            continue;
+        }
+        if (c == '(') depth++;
+        else if (c == ')') {
+            depth--;
+            if (depth == 0) return i + 1;
+        }
+        i++;
+    }
+    return i;
+}
+
 int parse_redirect(const char *s, char **clean, char **infile,
                    char **outfile, int *append, char **errfile,
                    int *errappend)
@@ -210,6 +245,16 @@ int parse_redirect(const char *s, char **clean, char **infile,
         if (c == '\\' && i + 1 < n) {
             buf[o++] = s[i++];
             buf[o++] = s[i++];
+            continue;
+        }
+
+        /* $(...) и $((...)) копируем целиком: '>' и '<' внутри — это
+         * сравнения/часть команды, а не редиректы. */
+        if (c == '$' && i + 1 < n && s[i + 1] == '(') {
+            size_t end = skip_dollar_paren(s, i, n);
+            memcpy(buf + o, s + i, end - i);
+            o += end - i;
+            i = end;
             continue;
         }
 

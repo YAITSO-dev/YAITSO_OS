@@ -50,6 +50,8 @@ static const struct cmd g_cmds[] = {
     {"wc",        builtin_wc},
     {"grep",      builtin_grep},
     {"seq",       builtin_seq},
+    {"test",      builtin_test},
+    {"[",         builtin_test},
     {"pushd",     builtin_pushd},
     {"popd",      builtin_popd},
     {"dirs",      builtin_dirs},

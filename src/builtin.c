@@ -303,6 +303,20 @@ int builtin_set(struct yaitso_ctx *c, int argc, char **argv)
             printf("%s=%s\n", c->env[i].key, c->env[i].value);
         return 0;
     }
+    /* set -- a b c — заменить позиционные параметры, сохранив $0. */
+    if (!strcmp(argv[1], "--")) {
+        char *zero = c->posargc > 0 ? xstrdup(c->posargs[0])
+                                    : xstrdup("yaitso");
+        for (int i = 0; i < c->posargc; i++) xfree(c->posargs[i]);
+        xfree(c->posargs);
+        int n = argc - 2;
+        c->posargs = xmalloc(sizeof(char *) * (size_t)(n + 1));
+        c->posargs[0] = zero;
+        for (int i = 0; i < n; i++)
+            c->posargs[i + 1] = xstrdup(argv[i + 2]);
+        c->posargc = n + 1;
+        return 0;
+    }
     for (int i = 1; i < argc; i++) {
         char *eq = strchr(argv[i], '=');
         if (eq) {
@@ -328,7 +342,7 @@ int builtin_export(struct yaitso_ctx *c, int argc, char **argv)
             env_set(c, argv[i], eq + 1);
             *eq = '=';
         } else {
-            const char *v = getenv(argv[i]);
+            const char *v = env_get(c, argv[i]);
             if (v) env_set(c, argv[i], v);
         }
     }
@@ -464,7 +478,19 @@ int builtin_wait(struct yaitso_ctx *c, int argc, char **argv)
 
 int builtin_shift(struct yaitso_ctx *c, int argc, char **argv)
 {
-    (void)c; (void)argc; (void)argv;
+    int n = 1;
+    if (argc >= 2) n = atoi(argv[1]);
+    if (n < 0) n = 0;
+    int avail = c->posargc > 1 ? c->posargc - 1 : 0;
+    if (n > avail) return 1;
+    for (int i = 1; i <= n; i++) {
+        xfree(c->posargs[i]);
+        c->posargs[i] = NULL;
+    }
+    int j = 1;
+    for (int i = 1 + n; i < c->posargc; i++)
+        c->posargs[j++] = c->posargs[i];
+    c->posargc = j;
     return 0;
 }
 
@@ -773,6 +799,77 @@ int builtin_grep(struct yaitso_ctx *c, int argc, char **argv)
     return found ? 0 : 1;
 }
 
+static int test_unary(const char *op, const char *a)
+{
+    struct stat st;
+    if (!strcmp(op, "-z")) return a[0] ? 1 : 0;
+    if (!strcmp(op, "-n")) return a[0] ? 0 : 1;
+    if (!strcmp(op, "-e")) return access(a, F_OK) == 0 ? 0 : 1;
+    if (!strcmp(op, "-f")) return stat(a, &st) == 0 && S_ISREG(st.st_mode) ? 0 : 1;
+    if (!strcmp(op, "-d")) return stat(a, &st) == 0 && S_ISDIR(st.st_mode) ? 0 : 1;
+    if (!strcmp(op, "-r")) return access(a, R_OK) == 0 ? 0 : 1;
+    if (!strcmp(op, "-w")) return access(a, W_OK) == 0 ? 0 : 1;
+    if (!strcmp(op, "-x")) return access(a, X_OK) == 0 ? 0 : 1;
+    if (!strcmp(op, "-s")) return stat(a, &st) == 0 && st.st_size > 0 ? 0 : 1;
+    return -1;
+}
+
+static int test_binary(const char *a, const char *op, const char *b)
+{
+    if (!strcmp(op, "=") || !strcmp(op, "==")) return strcmp(a, b) ? 1 : 0;
+    if (!strcmp(op, "!=")) return strcmp(a, b) ? 0 : 1;
+    if (!strcmp(op, "<"))  return strcmp(a, b) < 0 ? 0 : 1;
+    if (!strcmp(op, ">"))  return strcmp(a, b) > 0 ? 0 : 1;
+    long x = atol(a), y = atol(b);
+    if (!strcmp(op, "-eq")) return x == y ? 0 : 1;
+    if (!strcmp(op, "-ne")) return x != y ? 0 : 1;
+    if (!strcmp(op, "-lt")) return x <  y ? 0 : 1;
+    if (!strcmp(op, "-le")) return x <= y ? 0 : 1;
+    if (!strcmp(op, "-gt")) return x >  y ? 0 : 1;
+    if (!strcmp(op, "-ge")) return x >= y ? 0 : 1;
+    return -1;
+}
+
+int builtin_test(struct yaitso_ctx *c, int argc, char **argv)
+{
+    (void)c;
+    int n = argc;
+    if (n > 0 && !strcmp(argv[0], "[")) {
+        if (n < 2 || strcmp(argv[n - 1], "]")) {
+            fprintf(stderr, "[: пропущена ]\n");
+            return 2;
+        }
+        n--;
+    }
+    int nargs = n - 1;
+    if (nargs <= 0) return 1;
+
+    if (!strcmp(argv[1], "!") && nargs >= 2) {
+        int rc = builtin_test(c, n - 1, argv + 1);
+        return rc == 0 ? 1 : (rc == 1 ? 0 : 2);
+    }
+    if (nargs == 1) return argv[1][0] ? 0 : 1;
+    if (nargs == 2) {
+        int rc = test_unary(argv[1], argv[2]);
+        if (rc >= 0) return rc;
+        return 2;
+    }
+    if (nargs == 3) {
+        int rc = test_binary(argv[1], argv[2], argv[3]);
+        if (rc >= 0) return rc;
+        /* -a / -o внутри одной пары */
+        if (!strcmp(argv[2], "-a") || !strcmp(argv[2], "-o")) {
+            int l = argv[1][0] ? 0 : 1;
+            int r = argv[3][0] ? 0 : 1;
+            if (!strcmp(argv[2], "-a")) return (l == 0 && r == 0) ? 0 : 1;
+            return (l == 0 || r == 0) ? 0 : 1;
+        }
+        return 2;
+    }
+    fprintf(stderr, "test: неверное выражение\n");
+    return 2;
+}
+
 int builtin_seq(struct yaitso_ctx *c, int argc, char **argv)
 {
     (void)c;
@@ -843,15 +940,24 @@ int builtin_source(struct yaitso_ctx *c, int argc, char **argv)
     if (argc < 2) { fprintf(stderr, "source: нужен файл\n"); return 1; }
     FILE *f = fopen(argv[1], "r");
     if (!f) { perror(argv[1]); return 1; }
-    char line[8192];
-    int rc = 0;
-    while (fgets(line, sizeof(line), f)) {
-        line[strcspn(line, "\r\n")] = 0;
-        char *t = trim(line);
-        if (!*t || *t == '#') continue;
-        rc = exec_line(c, t);
+    char *buf = NULL;
+    size_t len = 0, cap = 0;
+    char chunk[4096];
+    size_t n;
+    while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0) {
+        if (len + n + 1 > cap) {
+            cap = cap ? cap * 2 : 8192;
+            while (cap < len + n + 1) cap *= 2;
+            buf = xrealloc(buf, cap);
+        }
+        memcpy(buf + len, chunk, n);
+        len += n;
     }
     fclose(f);
+    if (!buf) buf = xstrdup("");
+    buf[len] = 0;
+    int rc = exec_string(c, buf);
+    xfree(buf);
     return rc;
 }
 
@@ -882,7 +988,26 @@ int builtin_read(struct yaitso_ctx *c, int argc, char **argv)
     if (silent) putchar('\n');
     if (!got) return 1;
     buf[strcspn(buf, "\r\n")] = 0;
-    env_set(c, argv[i], buf);
+
+    /* read a b c: первые переменные получают по слову, последняя —
+     * весь остаток строки. */
+    char *p = buf;
+    for (int v = i; v < argc; v++) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (v == argc - 1) {
+            char *e = p + strlen(p);
+            while (e > p && (e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
+            env_set(c, argv[v], p);
+            break;
+        }
+        char *st = p;
+        while (*p && *p != ' ' && *p != '\t') p++;
+        char saved = *p;
+        *p = 0;
+        env_set(c, argv[v], st);
+        *p = saved;
+        if (*p) p++;
+    }
     return 0;
 }
 

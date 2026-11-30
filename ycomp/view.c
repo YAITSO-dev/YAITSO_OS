@@ -2,6 +2,8 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/interfaces/wlr_buffer.h>
+#include <drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,6 +15,127 @@ static const float BTN_CLOSE[4]   = {0.74f, 0.33f, 0.34f, 1.0f};
 static const float BTN_MAX[4]     = {0.42f, 0.60f, 0.68f, 1.0f};
 static const float BTN_MIN[4]     = {0.82f, 0.67f, 0.34f, 1.0f};
 static const float BTN_DIM[4]     = {0.25f, 0.28f, 0.32f, 1.0f};
+
+/* Геометрия кнопок заголовка. Одна и та же функция используется и для
+ * отрисовки, и для попадания курсора — кнопки больше не «съезжают». */
+#define BTN_W       18
+#define BTN_H       16
+#define BTN_GAP     8
+#define BTN_MARGIN  8
+#define ICON_SIZE   12
+
+static int btn_x(const struct ycomp_view *v, int idx)
+{
+    return v->w - BTN_MARGIN - BTN_W - idx * (BTN_W + BTN_GAP);
+}
+
+/* ------------------------------------------------------------ иконки */
+
+struct icon_buf {
+    struct wlr_buffer base;
+    uint32_t *px;
+};
+
+static void icon_buf_destroy(struct wlr_buffer *buf)
+{
+    struct icon_buf *b = wl_container_of(buf, b, base);
+    free(b->px);
+    free(b);
+}
+
+static bool icon_buf_begin(struct wlr_buffer *buf, uint32_t flags,
+                           void **data, uint32_t *format, size_t *stride)
+{
+    (void)flags;
+    struct icon_buf *b = wl_container_of(buf, b, base);
+    *data = b->px;
+    /* wlr_buffer_impl ожидает DRM fourcc, а не wl_shm_format. */
+    *format = DRM_FORMAT_ARGB8888;
+    *stride = (size_t)buf->width * sizeof(uint32_t);
+    return true;
+}
+
+static void icon_buf_end(struct wlr_buffer *buf) { (void)buf; }
+
+static const struct wlr_buffer_impl icon_buf_impl = {
+    .destroy = icon_buf_destroy,
+    .begin_data_ptr_access = icon_buf_begin,
+    .end_data_ptr_access = icon_buf_end,
+};
+
+enum { ICON_CLOSE, ICON_MAX, ICON_RESTORE, ICON_MIN };
+
+static void icon_hline(struct icon_buf *b, int x0, int x1, int y, uint32_t c)
+{
+    for (int x = x0; x <= x1; x++)
+        b->px[y * ICON_SIZE + x] = c;
+}
+
+static void icon_vline(struct icon_buf *b, int x, int y0, int y1, uint32_t c)
+{
+    for (int y = y0; y <= y1; y++)
+        b->px[y * ICON_SIZE + x] = c;
+}
+
+static struct wlr_buffer *icon_create(int kind)
+{
+    struct icon_buf *b = calloc(1, sizeof(*b));
+    if (!b) return NULL;
+    b->px = calloc((size_t)ICON_SIZE * ICON_SIZE, sizeof(uint32_t));
+    if (!b->px) { free(b); return NULL; }
+    wlr_buffer_init(&b->base, &icon_buf_impl, ICON_SIZE, ICON_SIZE);
+
+    uint32_t fg = 0xff1b2027;
+    switch (kind) {
+    case ICON_CLOSE:
+        for (int i = 0; i < 8; i++) {
+            b->px[(2 + i) * ICON_SIZE + (2 + i)] = fg;
+            b->px[(2 + i) * ICON_SIZE + (3 + i)] = fg;
+            b->px[(2 + i) * ICON_SIZE + (9 - i)] = fg;
+            b->px[(2 + i) * ICON_SIZE + (8 - i)] = fg;
+        }
+        break;
+    case ICON_MAX:
+        icon_hline(b, 2, 9, 2, fg);
+        icon_hline(b, 2, 9, 9, fg);
+        icon_vline(b, 2, 2, 9, fg);
+        icon_vline(b, 9, 2, 9, fg);
+        break;
+    case ICON_RESTORE:
+        icon_hline(b, 4, 9, 2, fg);
+        icon_hline(b, 4, 9, 7, fg);
+        icon_vline(b, 9, 2, 7, fg);
+        icon_hline(b, 2, 7, 4, fg);
+        icon_hline(b, 2, 7, 9, fg);
+        icon_vline(b, 2, 4, 9, fg);
+        icon_vline(b, 7, 4, 9, fg);
+        break;
+    case ICON_MIN:
+        icon_hline(b, 2, 9, 7, fg);
+        icon_hline(b, 2, 9, 8, fg);
+        break;
+    }
+    return &b->base;
+}
+
+static void add_icon(struct ycomp_view *v, struct wlr_scene_buffer **out,
+                     int kind)
+{
+    struct wlr_buffer *buf = icon_create(kind);
+    if (!buf) return;
+    *out = wlr_scene_buffer_create(v->container, buf);
+    wlr_buffer_drop(buf);
+    if (*out) wlr_scene_node_set_enabled(&(*out)->node, false);
+}
+
+static void sync_icon(struct wlr_scene_buffer *ic, int bx, int by, int show)
+{
+    if (!ic) return;
+    wlr_scene_node_set_enabled(&ic->node, show);
+    if (show)
+        wlr_scene_node_set_position(&ic->node,
+            bx + (BTN_W - ICON_SIZE) / 2, by + (BTN_H - ICON_SIZE) / 2);
+}
 
 int ycomp_view_is_bar(struct ycomp_view *v)
 {
@@ -73,37 +196,34 @@ void ycomp_view_sync_geometry(struct ycomp_view *v)
         wlr_scene_rect_set_color(v->titlebar,
             v->focused ? TB_ACTIVE : TB_INACTIVE);
     }
+    int by = (v->titlebar_h - BTN_H) / 2;
     if (v->btn_close) {
-        int bw = 18, bh = 16;
-        int bx = v->w - bw - 8;
+        int bx = btn_x(v, 0);
         wlr_scene_node_set_enabled(&v->btn_close->node, show_tb);
-        wlr_scene_node_set_position(&v->btn_close->node, bx,
-                                    (v->titlebar_h - bh) / 2);
-        wlr_scene_rect_set_size(v->btn_close, bw, bh);
+        wlr_scene_node_set_position(&v->btn_close->node, bx, by);
+        wlr_scene_rect_set_size(v->btn_close, BTN_W, BTN_H);
         wlr_scene_rect_set_color(v->btn_close,
             v->focused ? BTN_CLOSE : BTN_DIM);
+        sync_icon(v->icon_close, bx, by, show_tb);
     }
     if (v->btn_max) {
-        int bw = 18, bh = 16;
-        int bx = v->w - 54;
-        if (bx < 8) bx = 8;
+        int bx = btn_x(v, 1);
         wlr_scene_node_set_enabled(&v->btn_max->node, show_tb);
-        wlr_scene_node_set_position(&v->btn_max->node, bx,
-                                    (v->titlebar_h - bh) / 2);
-        wlr_scene_rect_set_size(v->btn_max, bw, bh);
+        wlr_scene_node_set_position(&v->btn_max->node, bx, by);
+        wlr_scene_rect_set_size(v->btn_max, BTN_W, BTN_H);
         wlr_scene_rect_set_color(v->btn_max,
             v->focused ? BTN_MAX : BTN_DIM);
+        sync_icon(v->icon_max, bx, by, show_tb && !v->maximized);
+        sync_icon(v->icon_restore, bx, by, show_tb && v->maximized);
     }
     if (v->btn_min) {
-        int bw = 18, bh = 16;
-        int bx = v->w - 82;
-        if (bx < 8) bx = 8;
+        int bx = btn_x(v, 2);
         wlr_scene_node_set_enabled(&v->btn_min->node, show_tb);
-        wlr_scene_node_set_position(&v->btn_min->node, bx,
-                                    (v->titlebar_h - bh) / 2);
-        wlr_scene_rect_set_size(v->btn_min, bw, bh);
+        wlr_scene_node_set_position(&v->btn_min->node, bx, by);
+        wlr_scene_rect_set_size(v->btn_min, BTN_W, BTN_H);
         wlr_scene_rect_set_color(v->btn_min,
             v->focused ? BTN_MIN : BTN_DIM);
+        sync_icon(v->icon_min, bx, by, show_tb);
     }
     (void)s;
 }
@@ -147,6 +267,7 @@ void ycomp_view_set_maximized(struct ycomp_server *s, int id, int on)
     wl_list_for_each(v, &s->views, link)
         if (v->id == id) break;
     if (!v || v->id != id || !v->mapped || ycomp_view_is_bar(v)) return;
+    if (v->fullscreen) return;
 
     if (on) {
         if (!v->maximized) view_save_geometry(v);
@@ -168,7 +289,73 @@ void ycomp_view_toggle_maximized(struct ycomp_server *s, int id)
     wl_list_for_each(v, &s->views, link)
         if (v->id == id) break;
     if (!v || v->id != id) return;
+    if (v->fullscreen) {
+        ycomp_view_set_fullscreen(s, id, 0);
+        return;
+    }
     ycomp_view_set_maximized(s, id, !v->maximized);
+}
+
+/* Настоящий полноэкранный режим: окно занимает весь выход, заголовок и
+ * кнопки скрыты, панель перекрывается. Отличается от maximize, который
+ * оставляет место под панель и рамку. */
+void ycomp_view_set_fullscreen(struct ycomp_server *s, int id, int on)
+{
+    struct ycomp_view *v;
+    wl_list_for_each(v, &s->views, link)
+        if (v->id == id) break;
+    if (!v || v->id != id || !v->mapped || ycomp_view_is_bar(v)) return;
+
+    if (on) {
+        if (v->fullscreen) return;
+        v->fs_saved_x = v->x;
+        v->fs_saved_y = v->y;
+        v->fs_saved_w = v->w;
+        v->fs_saved_h = v->h;
+        v->fs_saved_valid = 1;
+        v->fs_was_maximized = v->maximized;
+
+        v->fullscreen = 1;
+        v->maximized = 0;
+        v->titlebar_h = 0;
+        wlr_xdg_toplevel_set_maximized(v->xdg_toplevel, false);
+        wlr_xdg_toplevel_set_fullscreen(v->xdg_toplevel, true);
+
+        struct wlr_box screen = {0};
+        wlr_output_layout_get_box(s->output_layout, NULL, &screen);
+        v->x = screen.x;
+        v->y = screen.y;
+        v->w = screen.width > 0 ? screen.width : v->fs_saved_w;
+        v->h = screen.height > 0 ? screen.height : v->fs_saved_h;
+        wlr_xdg_toplevel_set_size(v->xdg_toplevel, v->w, v->h);
+        ycomp_view_sync_geometry(v);
+    } else {
+        if (!v->fullscreen) return;
+        v->fullscreen = 0;
+        wlr_xdg_toplevel_set_fullscreen(v->xdg_toplevel, false);
+        v->titlebar_h = YCOMP_TITLEBAR;
+        if (v->fs_saved_valid) {
+            v->x = v->fs_saved_x;
+            v->y = v->fs_saved_y;
+            v->w = v->fs_saved_w;
+            v->h = v->fs_saved_h;
+        }
+        clamp_geometry(s, v);
+        wlr_xdg_toplevel_set_size(v->xdg_toplevel, v->w, v->h);
+        ycomp_view_sync_geometry(v);
+        if (v->fs_was_maximized)
+            ycomp_view_set_maximized(s, id, 1);
+    }
+    ycomp_focus_view(s, id);
+}
+
+void ycomp_view_toggle_fullscreen(struct ycomp_server *s, int id)
+{
+    struct ycomp_view *v;
+    wl_list_for_each(v, &s->views, link)
+        if (v->id == id) break;
+    if (!v || v->id != id) return;
+    ycomp_view_set_fullscreen(s, id, !v->fullscreen);
 }
 
 void ycomp_view_snap(struct ycomp_server *s, int id, int side)
@@ -177,6 +364,7 @@ void ycomp_view_snap(struct ycomp_server *s, int id, int side)
     wl_list_for_each(v, &s->views, link)
         if (v->id == id) break;
     if (!v || v->id != id || !v->mapped || ycomp_view_is_bar(v)) return;
+    if (v->fullscreen) return;
 
     struct wlr_box u;
     ycomp_usable_area(s, &u);
@@ -276,9 +464,15 @@ static void view_map(struct wl_listener *l, void *data)
     /* Панель могла появиться после окон — пересчитываем maximized-окна. */
     if (ycomp_view_is_bar(v)) {
         struct ycomp_view *w;
-        wl_list_for_each(w, &s->views, link)
+        wl_list_for_each(w, &s->views, link) {
             if (w->mapped && w->maximized && !ycomp_view_is_bar(w))
                 view_layout_maximized(s, w);
+            if (w->mapped && w->fullscreen && !ycomp_view_is_bar(w))
+                wlr_scene_node_raise_to_top(&w->container->node);
+        }
+    } else if (v->xdg_toplevel->requested.fullscreen) {
+        /* Клиент попросил полный экран ещё до map. */
+        ycomp_view_set_fullscreen(s, v->id, 1);
     }
 }
 
@@ -366,7 +560,7 @@ static void view_request_move(struct wl_listener *l, void *data)
     (void)data;
     struct ycomp_view *v = wl_container_of(l, v, request_move);
     struct ycomp_server *s = v->server;
-    if (v->maximized) return;
+    if (v->maximized || v->fullscreen) return;
     s->grab_view = v;
     s->grabbing = 1;
     s->grab_resize = 0;
@@ -383,7 +577,7 @@ static void view_request_resize(struct wl_listener *l, void *data)
     struct ycomp_view *v = wl_container_of(l, v, request_resize);
     struct wlr_xdg_toplevel_resize_event *ev = data;
     struct ycomp_server *s = v->server;
-    if (v->maximized) return;
+    if (v->maximized || v->fullscreen) return;
     s->grab_view = v;
     s->grabbing = 1;
     s->grab_resize = 1;
@@ -400,16 +594,16 @@ static void view_request_maximize(struct wl_listener *l, void *data)
 {
     (void)data;
     struct ycomp_view *v = wl_container_of(l, v, request_maximize);
-    ycomp_view_set_maximized(v->server, v->id, 1);
+    ycomp_view_set_maximized(v->server, v->id,
+                             v->xdg_toplevel->requested.maximized);
 }
 
 static void view_request_fullscreen(struct wl_listener *l, void *data)
 {
     (void)data;
     struct ycomp_view *v = wl_container_of(l, v, request_fullscreen);
-    /* Полноэкранный режим пока сводится к maximize: панель остаётся
-     * доступной, а поведение клиента предсказуемым. */
-    ycomp_view_set_maximized(v->server, v->id, 1);
+    ycomp_view_set_fullscreen(v->server, v->id,
+                              v->xdg_toplevel->requested.fullscreen);
 }
 
 static void view_set_title(struct wl_listener *l, void *data)
@@ -447,13 +641,18 @@ void ycomp_xdg_new_toplevel(struct wl_listener *l, void *data)
 
     v->titlebar = wlr_scene_rect_create(v->container, 1, YCOMP_TITLEBAR,
                                         TB_INACTIVE);
-    v->btn_close = wlr_scene_rect_create(v->container, 18, 16, BTN_DIM);
-    v->btn_max = wlr_scene_rect_create(v->container, 18, 16, BTN_DIM);
-    v->btn_min = wlr_scene_rect_create(v->container, 18, 16, BTN_DIM);
+    v->btn_close = wlr_scene_rect_create(v->container, BTN_W, BTN_H, BTN_DIM);
+    v->btn_max = wlr_scene_rect_create(v->container, BTN_W, BTN_H, BTN_DIM);
+    v->btn_min = wlr_scene_rect_create(v->container, BTN_W, BTN_H, BTN_DIM);
     wlr_scene_node_set_enabled(&v->titlebar->node, false);
     wlr_scene_node_set_enabled(&v->btn_close->node, false);
     wlr_scene_node_set_enabled(&v->btn_max->node, false);
     wlr_scene_node_set_enabled(&v->btn_min->node, false);
+
+    add_icon(v, &v->icon_close, ICON_CLOSE);
+    add_icon(v, &v->icon_max, ICON_MAX);
+    add_icon(v, &v->icon_restore, ICON_RESTORE);
+    add_icon(v, &v->icon_min, ICON_MIN);
 
     wlr_scene_node_set_position(&v->scene_tree->node, 0, v->titlebar_h);
     wlr_scene_node_set_enabled(&v->container->node, false);
@@ -519,10 +718,13 @@ void ycomp_focus_view(struct ycomp_server *s, int id)
         wlr_scene_node_raise_to_top(&target->container->node);
         s->focused_id = id;
         keyboard_focus(s, target);
-        /* Панель всегда остаётся поверх остальных окон. */
-        wl_list_for_each(v, &s->views, link)
-            if (v->mapped && ycomp_view_is_bar(v) && !v->hidden)
-                wlr_scene_node_raise_to_top(&v->container->node);
+        /* Панель остаётся поверх обычных окон, но не поверх полноэкранного:
+         * иначе fullscreen не перекрывал бы её. */
+        if (!target->fullscreen) {
+            wl_list_for_each(v, &s->views, link)
+                if (v->mapped && ycomp_view_is_bar(v) && !v->hidden)
+                    wlr_scene_node_raise_to_top(&v->container->node);
+        }
     } else {
         s->focused_id = -1;
         keyboard_focus(s, NULL);
@@ -612,10 +814,19 @@ struct ycomp_view *ycomp_view_at_titlebar(struct ycomp_server *s, double lx,
     }
     if (!target) return NULL;
     if (zone) {
-        if (lx >= target->x + target->w - 30) *zone = 1;
-        else if (lx >= target->x + target->w - 58) *zone = 2;
-        else if (lx >= target->x + target->w - 86) *zone = 3;
-        else *zone = 0;
+        int rel = (int)lx - target->x;
+        int by = target->y + (target->titlebar_h - BTN_H) / 2;
+        int in_row = (int)ly >= by && (int)ly < by + BTN_H;
+        *zone = 0;
+        if (in_row) {
+            for (int i = 0; i < 3; i++) {
+                int bx = btn_x(target, i);
+                if (rel >= bx && rel < bx + BTN_W) {
+                    *zone = i + 1;   /* 1 — закрыть, 2 — max, 3 — свернуть */
+                    break;
+                }
+            }
+        }
     }
     return target;
 }

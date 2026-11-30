@@ -9,35 +9,19 @@
 #include <sys/wait.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <ctype.h>
 
-static int split_pipes(const char *line, char ***out, int *outn)
+/* NAME=значение — присваивание переменной, а не команда. */
+static int is_assign_word(const char *w)
 {
-    int cap = 8, n = 0;
-    char **arr = xmalloc(sizeof(char *) * (size_t)cap);
-    size_t start = 0;
-    int in_sq = 0, in_dq = 0;
-    for (size_t i = 0; line[i]; i++) {
-        char c = line[i];
-        if (in_sq) { if (c == '\'') in_sq = 0; continue; }
-        if (in_dq) {
-            if (c == '\\' && line[i+1]) { i++; continue; }
-            if (c == '"') in_dq = 0;
-            continue;
-        }
-        if (c == '\'') { in_sq = 1; continue; }
-        if (c == '"')  { in_dq = 1; continue; }
-        if (c == '\\' && line[i+1]) { i++; continue; }
-        if (c == '|') {
-            if (n >= cap) { cap *= 2; arr = xrealloc(arr, sizeof(char *) * (size_t)cap); }
-            arr[n++] = xstrndup(line + start, i - start);
-            start = i + 1;
-        }
+    if (!w || !*w) return 0;
+    if (!(isalpha((unsigned char)w[0]) || w[0] == '_')) return 0;
+    const char *p = w;
+    while (*p && *p != '=') {
+        if (!(isalnum((unsigned char)*p) || *p == '_')) return 0;
+        p++;
     }
-    if (n >= cap) { cap *= 2; arr = xrealloc(arr, sizeof(char *) * (size_t)cap); }
-    arr[n++] = xstrdup(line + start);
-    *out = arr;
-    *outn = n;
-    return 0;
+    return *p == '=';
 }
 
 static int run_argv(struct yaitso_ctx *c, char *const argv[],
@@ -99,6 +83,129 @@ static int run_argv(struct yaitso_ctx *c, char *const argv[],
     return 0;
 }
 
+/* p указывает на '('; возвращает позицию после парной ')'. */
+static const char *skip_balanced_paren(const char *p)
+{
+    int depth = 0;
+    while (*p) {
+        char c = *p;
+        if (c == '\\' && p[1]) { p += 2; continue; }
+        if (c == '\'') {
+            p++;
+            while (*p && *p != '\'') p++;
+            if (*p) p++;
+            continue;
+        }
+        if (c == '"') {
+            p++;
+            while (*p) {
+                if (*p == '\\' && p[1]) { p += 2; continue; }
+                if (*p == '"') { p++; break; }
+                p++;
+            }
+            continue;
+        }
+        if (c == '(') { depth++; p++; continue; }
+        if (c == ')') {
+            depth--;
+            p++;
+            if (depth == 0) return p;
+            continue;
+        }
+        p++;
+    }
+    return p;
+}
+
+/* Убирает кавычки и экранирование, не разбивая значение на слова:
+ * так присваивание сохраняет пробелы и переводы строк. */
+static char *unquote_value(const char *s)
+{
+    size_t cap = strlen(s) + 1, len = 0;
+    char *out = xmalloc(cap);
+    int sq = 0, dq = 0;
+    for (const char *p = s; *p; ) {
+        char c = *p;
+        if (sq) {
+            if (c == '\'') sq = 0;
+            else out[len++] = c;
+            p++;
+            continue;
+        }
+        if (dq) {
+            if (c == '"') { dq = 0; p++; continue; }
+            if (c == '\\' && p[1] &&
+                (p[1] == '"' || p[1] == '\\' || p[1] == '$' || p[1] == '`')) {
+                out[len++] = p[1];
+                p += 2;
+                continue;
+            }
+            out[len++] = c;
+            p++;
+            continue;
+        }
+        if (c == '\'') { sq = 1; p++; continue; }
+        if (c == '"')  { dq = 1; p++; continue; }
+        if (c == '\\' && p[1]) { out[len++] = p[1]; p += 2; continue; }
+        out[len++] = c;
+        p++;
+    }
+    out[len] = 0;
+    return out;
+}
+
+/* Вынимает ведущие NAME=value из текста команды, применяет их и
+ * возвращает остаток (саму команду). */
+static char *extract_assignments(struct yaitso_ctx *c, const char *s)
+{
+    const char *p = s;
+    for (;;) {
+        while (*p == ' ' || *p == '\t' || *p == '\n') p++;
+        const char *name = p;
+        if (!(isalpha((unsigned char)*p) || *p == '_')) break;
+        p++;
+        while (isalnum((unsigned char)*p) || *p == '_') p++;
+        if (*p != '=') { p = name; break; }
+        size_t nlen = (size_t)(p - name);
+        p++; /* '=' */
+
+        const char *vstart = p;
+        int sq = 0, dq = 0;
+        while (*p) {
+            char ch = *p;
+            if (sq) { if (ch == '\'') sq = 0; p++; continue; }
+            if (dq) {
+                if (ch == '\\' && p[1]) { p += 2; continue; }
+                if (ch == '"') dq = 0;
+                p++;
+                continue;
+            }
+            if (ch == '\'') { sq = 1; p++; continue; }
+            if (ch == '"')  { dq = 1; p++; continue; }
+            if (ch == '\\' && p[1]) { p += 2; continue; }
+            if (ch == '$' && p[1] == '(') {
+                p = skip_balanced_paren(p + 1);
+                continue;
+            }
+            if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') break;
+            p++;
+        }
+
+        char *raw = xstrndup(vstart, (size_t)(p - vstart));
+        char *exp = expand_vars(c, raw, NULL);
+        char *val = unquote_value(exp);
+        char key[256];
+        if (nlen >= sizeof(key)) nlen = sizeof(key) - 1;
+        memcpy(key, name, nlen);
+        key[nlen] = 0;
+        env_set(c, key, val);
+        xfree(raw);
+        xfree(exp);
+        xfree(val);
+    }
+    return xstrdup(p);
+}
+
 int exec_pipeline(struct yaitso_ctx *c, char *const *stages, int nstages,
                   const char *infile, const char *outfile, int append,
                   const char *errfile, int errappend, int bg)
@@ -115,8 +222,10 @@ int exec_pipeline(struct yaitso_ctx *c, char *const *stages, int nstages,
         int fapp = append  ? 1 : app;
         int feapp = errappend ? 1 : errapp;
 
-        char *expanded = expand_vars(c, clean, NULL);
+        char *cmdtext = extract_assignments(c, clean);
         xfree(clean);
+        char *expanded = expand_vars(c, cmdtext, NULL);
+        xfree(cmdtext);
         char **argv = NULL;
         int argc = 0;
         split_words(expanded, &argv, &argc);
@@ -129,9 +238,27 @@ int exec_pipeline(struct yaitso_ctx *c, char *const *stages, int nstages,
             return 0;
         }
 
+        /* Ведущие NAME=value задают переменные. Если кроме них ничего
+         * нет — это просто присваивание. */
+        int first_cmd = 0;
+        while (first_cmd < argc && is_assign_word(argv[first_cmd])) {
+            char *eq = strchr(argv[first_cmd], '=');
+            *eq = 0;
+            env_set(c, argv[first_cmd], eq + 1);
+            *eq = '=';
+            first_cmd++;
+        }
+        if (first_cmd == argc) {
+            for (int i = 0; i < argc; i++) xfree(argv[i]);
+            xfree(argv);
+            xfree(in_); xfree(out_); xfree(err_);
+            c->last_status = 0;
+            return 0;
+        }
+
         char **final = xmalloc(sizeof(char *) * 256);
         int fn = 0;
-        for (int i = 0; i < argc; i++) {
+        for (int i = first_cmd; i < argc; i++) {
             char **g = NULL;
             int gn = 0;
             glob_expand(argv[i], &g, &gn);
@@ -331,74 +458,5 @@ int exec_pipeline(struct yaitso_ctx *c, char *const *stages, int nstages,
 
 int exec_line(struct yaitso_ctx *c, const char *line)
 {
-    if (!line) return 0;
-    char *copy = xstrdup(line);
-    int result = 0;
-
-    char *p = copy;
-    int run_next = 1;
-    while (*p) {
-        while (*p == ' ' || *p == '\t') p++;
-        if (!*p) break;
-
-        int in_sq = 0, in_dq = 0;
-        char *seg_start = p;
-        char *seg_end = NULL;
-        int op = 0;
-        char *q = p;
-        while (*q) {
-            char ch = *q;
-            if (in_sq) { if (ch == '\'') in_sq = 0; q++; continue; }
-            if (in_dq) {
-                if (ch == '\\' && q[1]) { q += 2; continue; }
-                if (ch == '"') in_dq = 0;
-                q++; continue;
-            }
-            if (ch == '\'') { in_sq = 1; q++; continue; }
-            if (ch == '"')  { in_dq = 1; q++; continue; }
-            if (ch == '\\' && q[1]) { q += 2; continue; }
-            if (ch == ';') { seg_end = q; op = 0; break; }
-            if (ch == '&' && q[1] == '&') { seg_end = q; op = 1; break; }
-            if (ch == '|' && q[1] == '|') { seg_end = q; op = 2; break; }
-            /* Одиночный '&' — фон. Не путать с 2>&1 и &> файл. */
-            if (ch == '&' && q[1] != '>' &&
-                !(q > seg_start && q[-1] == '>')) {
-                seg_end = q; op = 3; break;
-            }
-            q++;
-        }
-        if (!seg_end) { seg_end = q; op = 0; }
-
-        char saved = *seg_end;
-        *seg_end = 0;
-
-        char **stages = NULL;
-        int nstages = 0;
-        split_pipes(seg_start, &stages, &nstages);
-
-        if (run_next) {
-            result = exec_pipeline(c, stages, nstages, NULL, NULL, 0,
-                                   NULL, 0, op == 3 ? 1 : 0);
-        }
-
-        for (int i = 0; i < nstages; i++) xfree(stages[i]);
-        xfree(stages);
-
-        *seg_end = saved;
-
-        if (op == 0) run_next = 1;
-        else if (op == 1) run_next = (result == 0);
-        else if (op == 2) run_next = (result != 0);
-        else if (op == 3) run_next = 1;   /* фон: следующая команда сразу */
-
-        p = seg_end;
-        if (*p == ';') p++;
-        else if (*p == '&' && p[1] == '&') p += 2;
-        else if (*p == '|' && p[1] == '|') p += 2;
-        else if (*p == '&') p++;
-    }
-
-    xfree(copy);
-    c->last_status = result;
-    return result;
+    return exec_string(c, line);
 }

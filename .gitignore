@@ -45,6 +45,7 @@
 /installer/install
 /start-desktop/start-desktop
 /net/ywifi
+/ssh/yssh
 /ytui/libytui.a
 /ytui/ytui
 /libywt/libywt.a

@@ -110,6 +110,24 @@ static void ipc_handle(struct ycomp_server *s, int fd, char *line)
         ipc_send_all(fd, "ok\n");
         return;
     }
+    if (!strncmp(line, "fullscreen ", 11)) {
+        int id = atoi(line + 11);
+        ycomp_view_set_fullscreen(s, id, 1);
+        ipc_send_all(fd, "ok\n");
+        return;
+    }
+    if (!strncmp(line, "unfullscreen ", 13)) {
+        int id = atoi(line + 13);
+        ycomp_view_set_fullscreen(s, id, 0);
+        ipc_send_all(fd, "ok\n");
+        return;
+    }
+    if (!strncmp(line, "togglefull ", 11)) {
+        int id = atoi(line + 11);
+        ycomp_view_toggle_fullscreen(s, id);
+        ipc_send_all(fd, "ok\n");
+        return;
+    }
     if (!strncmp(line, "minimize ", 9)) {
         int id = atoi(line + 9);
         ycomp_view_minimize(s, id, 1);

@@ -1,33 +1,33 @@
-# Yaitso OS 0.3.4
+# Yaitso OS 0.4.0
 
 **Lightweight independent Linux distribution with a custom Wayland compositor, shell, and package manager.**
 
 **Русская версия:** [README_RU.md](README_RU.md)
 
-![Yaitso OS 0.3.4 desktop with the ybar top panel and the yterm terminal](assets/yaitso-0.3.4-desktop.png)
+![Yaitso OS desktop with the ybar top panel and the yterm terminal](assets/yaitso-0.3.4-desktop.png)
 
 ## Download and quick start
 
 The latest ISO image is attached to the
-[Yaitso_0.3.4 release](https://github.com/YAITSO-dev/YAITSO_OS/releases/download/Yaitso_0.3.4/yaitso-0.3.4.iso).
+[Yaitso_0.4.0 release](https://github.com/YAITSO-dev/YAITSO_OS/releases/download/Yaitso_0.4.0/yaitso-0.4.0.iso).
 
 Boot it in QEMU without installing:
 
 ```sh
-qemu-system-x86_64 -m 2048 -smp 2 -cdrom yaitso-0.3.4.iso -boot d -vga std
+qemu-system-x86_64 -m 2048 -smp 2 -cdrom yaitso-0.4.0.iso -boot d -vga std
 ```
 
 If `/dev/kvm` is available, add `-enable-kvm -cpu host` for near-native speed.
 On a Linux host you can also use the helper script:
 
 ```sh
-./run-qemu.sh yaitso-0.3.4.iso          # BIOS
-./run-qemu.sh yaitso-0.3.4.iso uefi     # UEFI
+./run-qemu.sh yaitso-0.4.0.iso          # BIOS
+./run-qemu.sh yaitso-0.4.0.iso uefi     # UEFI
 ```
 
 The live image starts the graphical session automatically: `ycomp` brings up
 the compositor, `ybar` appears at the top of the screen, and `yterm` opens a
-shell. To install, choose **Yaitso OS 0.3.4 (install)** in the GRUB menu or run
+shell. To install, choose **Yaitso OS 0.4.0 (install)** in the GRUB menu or run
 `yaitso-install`; the installer formats the target disk and sets up the
 bootloader, user account, and graphical session.
 
@@ -44,6 +44,7 @@ system is assembled from small components with a single responsibility:
 | Kernel | Linux kernel (x86_64) with DRM/KMS and evdev input |
 | Init and services | `init` (PID 1), `svc`, `getty`, `login` |
 | Shell and userland | `yaitso` shell, `ybox` multi-call utilities |
+| Networking | `yssh` native SSH client, `ywifi`, `yhttpd` |
 | Packages | `yat` package manager, signed `.yat` repositories |
 | Graphics | `ycomp` compositor, `libywt`, `ybar`, `yterm`, `ylaunch` |
 | Compatibility | glibc 2.40 in `/usr/glibc` through `yglibc` |
@@ -53,8 +54,10 @@ system is assembled from small components with a single responsibility:
 A Wayland compositor built on wlroots 0.18 and DRM/KMS. It implements
 `xdg-shell`, layer-shell, seat/keyboard/pointer handling, client window
 management, keyboard focus, hotkeys, and a private IPC socket in `$XDG_RUNTIME_DIR`
-(`/run/ycomp.sock` for root). Windows have server-side title bars with minimize,
-maximize/restore, snap-to-half, close buttons, and drag/resize support.
+(`/run/ycomp.sock` for root). Windows have server-side title bars with close (×), minimize,
+maximize/restore, snap-to-half and fullscreen buttons, plus drag/resize
+support. `Super+F` toggles fullscreen and `Super+M` maximizes the focused
+window.
 In minimal images without udev or libinput data it reads `/dev/input/event*`
 directly and falls back to a built-in US keymap when no xkb data is installed.
 
@@ -90,7 +93,18 @@ commands.
 The default interactive shell. It provides pipelines, redirections
 (`2>&1`, `&>`, `>>`, and others), background jobs, command history,
 tab completion, suggestions, UTF-8 aware editing, positional parameters,
-and a set of built-in commands.
+and a set of built-in commands. Version 0.4.0 adds heredocs (`<<`, `<<-`),
+command substitution (`$(...)`), arithmetic (`$((...))`), shell variables
+(`NAME=value`), `set --`, `if`/`elif`/`else`, `for`/`in`, `while`/`do`, `test`/`[`,
+`shift`, and `break`/`continue` (with an optional nesting level).
+
+### yssh
+
+A small native SSH client (`/usr/bin/yssh`, also installed as `ssh`) built
+directly on OpenSSL, without OpenSSH or libssh. It supports
+`curve25519-sha256`, `ssh-ed25519` and RSA host keys, AES-CTR encryption,
+HMAC-SHA2, password and keyboard-interactive authentication, interactive
+PTY sessions with window resizing, and remote command execution.
 
 ### ybox
 
@@ -131,13 +145,13 @@ DRM driver under QEMU's `-vga std`, or `virtio_gpu` with `-vga virtio`.
 ### Build commands
 
 ```sh
-make                    # shell, init, installer, yat, ybox and utilities
+make                    # shell, init, installer, yat, ybox, yssh and utilities
 make gui                # ycomp, libywt, ybar, yterm, ylaunch, start-desktop
 make test               # smoke and shell tests
 make check              # build everything and run tests
 
 make repo repo-sign     # build and sign packages
-make iso-gui            # create yaitso-0.3.4.iso (sudo only for image steps)
+make iso-gui            # create yaitso-0.4.0.iso (sudo only for image steps)
 make qemu-gui           # boot the ISO in QEMU (VNC on :1)
 ```
 
@@ -146,7 +160,7 @@ stored in the repository; `make` and `make gui` regenerate them.
 
 ### Installing to disk
 
-Boot the ISO, choose **Yaitso OS 0.3.4 (install)** in GRUB, and follow the
+Boot the ISO, choose **Yaitso OS 0.4.0 (install)** in GRUB, and follow the
 prompts. The installer can also be driven non-interactively:
 
 ```sh
@@ -167,7 +181,57 @@ filesystem with LUKS2; the installer then creates a separate unencrypted
   (`passwd`/`group`/`shadow`)
 - GUI: Wayland only, no XWayland
 - VT100: no Sixel or mouse reporting
+- `yssh`: password/keyboard-interactive authentication only (no public-key
+  login yet) and no in-session rekeying
 - The graphical session requires a DRM/KMS device
+
+## Changelog 0.4.0
+
+Yaitso OS 0.4.0 turns the shell into a usable scripting environment and adds
+a native SSH client and a proper fullscreen mode.
+
+### Shell (`yaitso`)
+
+- Heredocs: `<<EOF` and `<<-EOF`, quoted delimiters (`<<"EOF"` disables
+  expansion), multiple heredocs in one command, and lazy body expansion so
+  assignments made before the command are visible inside the heredoc
+- Command substitution with `$(...)`, including nested substitution,
+  multiline output, and `for i in $(seq 1 3)` style loops
+- Arithmetic expansion `$((...))` with `+ - * / %`, parentheses, variables,
+  and comparisons
+- Compound commands: `if`/`elif`/`else`/`fi`, `for name in ...; do ...; done`,
+  `while ...; do ...; done`, `&&`, `||`, and `&`
+- Shell variables (`NAME=value`), `export`, `shift`, `read` with multiple
+  variables, and the `test`/`[` builtin
+- Correct quoting: `$VAR` is not expanded inside single quotes, and
+  `split_words` no longer splits quoted whitespace or newlines
+
+### Networking (`yssh`)
+
+- New native SSH client in `ssh/yssh.c`, built on OpenSSL libcrypto and
+  installed as both `yssh` and `ssh`
+- `curve25519-sha256` key exchange, `ssh-ed25519` and RSA host keys,
+  AES-128/256-CTR, HMAC-SHA2-256/SHA-1
+- `known_hosts` verification with SHA256 fingerprints and
+  `StrictHostKeyChecking=no`
+- Password and keyboard-interactive authentication, PTY sessions with
+  `SIGWINCH` resize, remote command execution and exit status propagation
+
+### Desktop (`ycomp`)
+
+- Title-bar buttons now use one geometry function for drawing and hit
+  testing, so clicks no longer land in the gaps between buttons
+- Drawn icons: × for close, square for maximize, overlapping squares for
+  restore, and a bar for minimize
+- True fullscreen (`Super+F`): the window covers the whole output, the
+  title bar is hidden, and the panel is overlapped; restore returns to the
+  previous size, including a maximized state
+- Double-click maximize checks both axes; minimize/restore from `ybar` works
+  reliably
+
+### Other
+
+- Version bumped to 0.4.0 in packages, man pages, and documentation
 
 ## Changelog 0.3.4
 
@@ -299,7 +363,6 @@ Yaitso OS 0.3.2 was a security, stability, and correctness release.
 
 ## Roadmap
 
-- **0.4.0** — LUKS, native SSH, heredoc, `$()`, `if`/`for`/`while`
 - **0.5.0** — `sed`/`awk`, native `tar`/`gzip`, ycomp workspaces
 - **0.6.0** — no BusyBox dependency, `ysnap` snapshots
 - **0.7.0** — XWayland, PipeWire audio

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Сборка live-ISO Yaitso OS 0.3.4.
+# Сборка live-ISO Yaitso OS 0.4.0.
 #
 # Использование:  sudo build/mkiso.sh           (или KERNEL=... KVER=... build/mkiso.sh)
 #
@@ -15,7 +15,7 @@ set -eu
 DIST_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ROOTFS="$DIST_DIR/build/rootfs"
 ISODIR="$DIST_DIR/build/iso"
-OUT="$DIST_DIR/yaitso-0.3.4.iso"
+OUT="$DIST_DIR/yaitso-0.4.0.iso"
 KERNEL="${KERNEL:-/boot/vmlinuz}"
 KVER="${KVER:-$(uname -r)}"
 MODDIR="/lib/modules/$KVER"
@@ -123,6 +123,12 @@ fi
 if [ -x "$DIST_DIR/tools/yglibc" ]; then
     install -Dm755 "$DIST_DIR/tools/yglibc" "$ROOTFS/usr/bin/yglibc"
 fi
+if [ -x "$DIST_DIR/ssh/yssh" ]; then
+    install -Dm755 "$DIST_DIR/ssh/yssh" "$ROOTFS/usr/bin/yssh"
+    ln -sf yssh "$ROOTFS/usr/bin/ssh"
+else
+    warn "нет собранного ssh/yssh: ssh не попадёт в образ"
+fi
 
 # ---- wlroots и разделяемые библиотеки ----------------------------------------
 echo ">>> копирование GUI-библиотек (wlroots и зависимости)"
@@ -153,6 +159,7 @@ for bin in "$DIST_DIR/login/getty" "$DIST_DIR/users/useradd" \
            "$DIST_DIR/users/userdel" "$DIST_DIR/users/passwd" \
            "$DIST_DIR/users/su" "$DIST_DIR/users/sudo" \
            "$DIST_DIR/yaitso" "$DIST_DIR/ybox/ybox" "$DIST_DIR/svc/svc" \
+           "$DIST_DIR/ssh/yssh" \
            "$DIST_DIR/yat/target/release/yat" "$DIST_DIR/yaitso-control/yaitso-control"; do
     [ -f "$bin" ] && copy_libs_for "$bin"
 done
@@ -461,15 +468,15 @@ mkdir -p "$ISODIR/boot/grub" "$ISODIR/EFI/BOOT"
 cat > "$ISODIR/boot/grub/grub.cfg" <<MKGRUB
 set timeout=3
 set default=0
-menuentry "Yaitso OS 0.3.4 (live)" {
+menuentry "Yaitso OS 0.4.0 (live)" {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200n8 rdinit=/sbin/init video=efifb:off video=simpledrm:off
     initrd /boot/initramfs.gz
 }
-menuentry "Yaitso OS 0.3.4 (verbose)" {
+menuentry "Yaitso OS 0.4.0 (verbose)" {
     linux /boot/vmlinuz console=tty0 console=ttyS0,115200n8 rdinit=/sbin/init video=efifb:off video=simpledrm:off
     initrd /boot/initramfs.gz
 }
-menuentry "Yaitso OS 0.3.4 (install)" {
+menuentry "Yaitso OS 0.4.0 (install)" {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200n8 rdinit=/sbin/init yaitso.install=1 video=efifb:off video=simpledrm:off
     initrd /boot/initramfs.gz
 }

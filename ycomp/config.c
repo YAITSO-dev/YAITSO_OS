@@ -89,6 +89,7 @@ void ycomp_config_load(struct ycomp_server *s)
     s->hk_close    = XKB_KEY_q;      s->hk_close_mods    = 1;
     s->hk_exit     = XKB_KEY_q;      s->hk_exit_mods     = 1 | 8;
     s->hk_maximize = XKB_KEY_m;      s->hk_maximize_mods = 1;
+    s->hk_fullscreen = XKB_KEY_f;    s->hk_fullscreen_mods = 1;
     s->hk_restore  = XKB_KEY_Down;   s->hk_restore_mods  = 1;
     s->hk_snap_left = XKB_KEY_Left;  s->hk_snap_left_mods = 1;
     s->hk_snap_right = XKB_KEY_Right; s->hk_snap_right_mods = 1;
@@ -127,6 +128,8 @@ void ycomp_config_load(struct ycomp_server *s)
             parse_hotkey(v, &s->hk_exit, &s->hk_exit_mods);
         } else if (!strcmp(k, "hk_maximize")) {
             parse_hotkey(v, &s->hk_maximize, &s->hk_maximize_mods);
+        } else if (!strcmp(k, "hk_fullscreen")) {
+            parse_hotkey(v, &s->hk_fullscreen, &s->hk_fullscreen_mods);
         } else if (!strcmp(k, "hk_restore")) {
             parse_hotkey(v, &s->hk_restore, &s->hk_restore_mods);
         } else if (!strcmp(k, "hk_snap_left")) {

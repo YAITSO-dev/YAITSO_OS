@@ -97,7 +97,7 @@ int main(int argc, char **argv)
         /* argv[i] — команда; argv[i+1] — $0, дальше $1... */
         if (i + 1 < argc) set_posargs(&ctx, argc - (i + 1), argv + i + 1);
         else { char *z = "yaitso"; set_posargs(&ctx, 1, &z); }
-        int rc = exec_line(&ctx, argv[i]);
+        int rc = exec_string(&ctx, argv[i]);
         free_ctx(&ctx);
         return rc;
     }
@@ -106,15 +106,26 @@ int main(int argc, char **argv)
         set_posargs(&ctx, argc - 1, argv + 1);
         FILE *f = fopen(argv[1], "r");
         if (!f) { perror(argv[1]); free_ctx(&ctx); return 1; }
-        char line[8192];
-        int rc = 0;
-        while (fgets(line, sizeof(line), f)) {
-            line[strcspn(line, "\r\n")] = 0;
-            char *t = trim(line);
-            if (!*t || *t == '#') continue;
-            rc = exec_line(&ctx, t);
+        /* Скрипт читается целиком: if/for/while и heredoc занимают
+         * несколько строк. */
+        char *buf = NULL;
+        size_t len = 0, cap = 0;
+        char chunk[4096];
+        size_t n;
+        while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0) {
+            if (len + n + 1 > cap) {
+                cap = cap ? cap * 2 : 8192;
+                while (cap < len + n + 1) cap *= 2;
+                buf = xrealloc(buf, cap);
+            }
+            memcpy(buf + len, chunk, n);
+            len += n;
         }
         fclose(f);
+        if (!buf) buf = xstrdup("");
+        buf[len] = 0;
+        int rc = exec_string(&ctx, buf);
+        xfree(buf);
         free_ctx(&ctx);
         return rc;
     }

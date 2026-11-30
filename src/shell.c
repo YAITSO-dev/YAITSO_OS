@@ -100,46 +100,41 @@ int shell_run(struct yaitso_ctx *c)
         if (!line) break;
 
         char *t = trim(line);
-        if (*t) history_add(c, t);
+        if (!*t) { xfree(line); continue; }
 
         c->lineno++;
 
-        char *expanded = NULL;
-        {
-            const char *p = t;
-            while (*p == ' ') p++;
-            const char *st = p;
-            while (*p && *p != ' ' && *p != '\t') p++;
-            if (p > st) {
-                char name[128];
-                size_t nl = (size_t)(p - st);
-                if (nl < sizeof(name)) {
-                    memcpy(name, st, nl);
-                    name[nl] = 0;
-                    const char *av = alias_get(c, name);
-                    if (av) {
-                        size_t rl = strlen(p);
-                        expanded = xmalloc(strlen(av) + rl + 2);
-                        memcpy(expanded, av, strlen(av));
-                        memcpy(expanded + strlen(av), p, rl + 1);
-                    }
-                }
-            }
-        }
-        char *runline = expanded ? expanded : t;
+        /* Незавершённые конструкции (if/for/while, кавычки, heredoc)
+         * продолжаем читать со следующим приглашением. */
+        char *acc = xstrdup(t);
+        int syntax_error = 0;
+        int complete = shell_input_complete(c, acc, &syntax_error);
 
-        char **argv = NULL;
-        int argc = 0;
-        split_words(runline, &argv, &argc);
-
-        if (argc > 0 && commands_run(c, argc, argv) == 0) {
-        } else if (argc > 0) {
-            exec_line(c, runline);
+        while (complete == 0) {
+            char *cont_prompt = xstrdup("> ");
+            char *more = readline_yaitso(c, cont_prompt);
+            xfree(cont_prompt);
+            if (!more) break;
+            char *t2 = trim(more);
+            char *joined = xmalloc(strlen(acc) + strlen(t2) + 2);
+            strcpy(joined, acc);
+            strcat(joined, "\n");
+            strcat(joined, t2);
+            xfree(acc);
+            xfree(more);
+            acc = joined;
+            complete = shell_input_complete(c, acc, &syntax_error);
         }
 
-        for (int i = 0; i < argc; i++) xfree(argv[i]);
-        xfree(argv);
-        xfree(expanded);
+        if (complete > 0) {
+            history_add(c, acc);
+            exec_string(c, acc);
+        } else if (syntax_error) {
+            fprintf(stderr, "yaitso: синтаксическая ошибка\n");
+            c->last_status = 2;
+        }
+
+        xfree(acc);
         xfree(line);
     }
 

@@ -34,15 +34,23 @@ struct ycomp_view {
     struct wlr_scene_rect      *btn_close;
     struct wlr_scene_rect      *btn_max;
     struct wlr_scene_rect      *btn_min;
+    struct wlr_scene_buffer    *icon_close;
+    struct wlr_scene_buffer    *icon_max;
+    struct wlr_scene_buffer    *icon_restore;
+    struct wlr_scene_buffer    *icon_min;
     int                         id;
     int                         x, y, w, h;
     int                         mapped;
     int                         focused;
     int                         hidden;      /* свёрнуто (scene node выключен) */
     int                         maximized;
+    int                         fullscreen;  /* на весь экран, без заголовка */
     int                         titlebar_h;
     int                         saved_x, saved_y, saved_w, saved_h;
     int                         saved_valid;
+    int                         fs_saved_x, fs_saved_y, fs_saved_w, fs_saved_h;
+    int                         fs_saved_valid;
+    int                         fs_was_maximized;
 
     struct wl_listener          map;
     struct wl_listener          unmap;
@@ -135,6 +143,7 @@ struct ycomp_server {
     xkb_keysym_t                hk_close;
     xkb_keysym_t                hk_exit;
     xkb_keysym_t                hk_maximize;
+    xkb_keysym_t                hk_fullscreen;
     xkb_keysym_t                hk_restore;
     xkb_keysym_t                hk_snap_left;
     xkb_keysym_t                hk_snap_right;
@@ -146,6 +155,7 @@ struct ycomp_server {
     int                         hk_close_mods;
     int                         hk_exit_mods;
     int                         hk_maximize_mods;
+    int                         hk_fullscreen_mods;
     int                         hk_restore_mods;
     int                         hk_snap_left_mods;
     int                         hk_snap_right_mods;
@@ -176,6 +186,8 @@ struct ycomp_view *ycomp_view_at_titlebar(struct ycomp_server *, double lx,
 int  ycomp_view_is_bar(struct ycomp_view *v);
 void ycomp_view_sync_geometry(struct ycomp_view *v);
 void ycomp_view_set_maximized(struct ycomp_server *, int id, int on);
+void ycomp_view_set_fullscreen(struct ycomp_server *, int id, int on);
+void ycomp_view_toggle_fullscreen(struct ycomp_server *, int id);
 void ycomp_view_snap(struct ycomp_server *, int id, int side);
 void ycomp_view_minimize(struct ycomp_server *, int id, int on);
 void ycomp_view_toggle_maximized(struct ycomp_server *, int id);

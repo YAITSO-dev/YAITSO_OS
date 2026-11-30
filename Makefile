@@ -1,19 +1,20 @@
 CC      = gcc
+VERSION = 0.4.0
 CFLAGS  = -Wall -Wextra   -std=c11 -O2 -Iinclude \
           -D_POSIX_C_SOURCE=200809L \
-          -DYAITSO_VERSION='"0.3.4"'
+          -DYAITSO_VERSION='"$(VERSION)"'
 TARGET  = yaitso
 SRC     = src/main.c src/commands.c src/builtin.c src/util.c \
           src/history.c src/utf8.c src/config.c src/shell.c \
           src/readline.c src/exec.c src/jobs.c src/glob.c src/ext.c \
-          src/suggest.c src/posargs.c src/expand.c src/env.c
+          src/suggest.c src/posargs.c src/expand.c src/env.c src/parser.c
 OBJ     = $(SRC:.c=.o)
 
-ISO     = yaitso-0.3.4.iso
+ISO     = yaitso-$(VERSION).iso
 
 .NOTPARALLEL:
 
-all: tools ytui_init $(TARGET) yat yhttpd init svc getty users installer ybox net yctl
+all: tools ytui_init $(TARGET) yat yhttpd init svc getty users installer ybox net ssh yctl
 
 gui: libywt ycomp yterm ybar ylaunch start-desktop
 	$(MAKE) -C libywt
@@ -57,6 +58,8 @@ ybox:
 	$(MAKE) -C ybox
 net:
 	$(MAKE) -C net
+ssh:
+	$(MAKE) -C ssh VERSION=$(VERSION)
 yctl: ytui_init
 	$(MAKE) -C yaitso-control
 
@@ -194,6 +197,7 @@ clean:
 	-$(MAKE) -C installer       clean
 	-$(MAKE) -C ybox            clean
 	-$(MAKE) -C net             clean
+	-$(MAKE) -C ssh             clean
 	-$(MAKE) -C ytui            clean
 	-$(MAKE) -C yaitso-control  clean
 	-$(MAKE) -C libywt          clean
@@ -215,7 +219,7 @@ clean-iso:
 
 clean-all: clean clean-repo clean-glibc clean-iso
 
-.PHONY: all gui tools yat yhttpd init svc getty users installer ybox net ytui yctl \
+.PHONY: all gui tools yat yhttpd init svc getty users installer ybox net ssh ytui yctl \
         libywt ycomp yterm ybar ylaunch glibc glibc-libs glibc-all repo repo-gui \
         repo-full repo-sign repo-serve repo-sync iso iso-gui iso-full not-root qemu qemu-uefi \
         qemu-gui run test test-yat test-glibc check debug format analyze clean \

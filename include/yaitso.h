@@ -108,6 +108,7 @@ int  builtin_tail(struct yaitso_ctx *c, int argc, char **argv);
 int  builtin_wc(struct yaitso_ctx *c, int argc, char **argv);
 int  builtin_grep(struct yaitso_ctx *c, int argc, char **argv);
 int  builtin_seq(struct yaitso_ctx *c, int argc, char **argv);
+int  builtin_test(struct yaitso_ctx *c, int argc, char **argv);
 int  builtin_pushd(struct yaitso_ctx *c, int argc, char **argv);
 int  builtin_popd(struct yaitso_ctx *c, int argc, char **argv);
 int  builtin_dirs(struct yaitso_ctx *c, int argc, char **argv);
@@ -117,6 +118,8 @@ int  builtin_exit(struct yaitso_ctx *c, int argc, char **argv);
 int  builtin_logout(struct yaitso_ctx *c, int argc, char **argv);
 
 int  exec_line(struct yaitso_ctx *c, const char *line);
+int  exec_string(struct yaitso_ctx *c, const char *input);
+int  shell_input_complete(struct yaitso_ctx *c, const char *input, int *syntax_error);
 int  exec_pipeline(struct yaitso_ctx *c, char *const *stages, int nstages,
                    const char *infile, const char *outfile, int append,
                    const char *errfile, int errappend, int bg);
@@ -133,6 +136,9 @@ void jobs_print(struct yaitso_ctx *c);
 int  glob_expand(const char *pattern, char ***out, int *outn);
 
 char *expand_vars(struct yaitso_ctx *c, const char *s, int *status);
+char *expand_heredoc(struct yaitso_ctx *c, const char *s, int *status);
+int   command_subst(struct yaitso_ctx *c, const char *cmd, char **out,
+                    int *status);
 
 int  ext_command_exists(const char *name);
 

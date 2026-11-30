@@ -186,6 +186,12 @@ static void keyboard_key(struct wl_listener *l, void *data)
                 handled = 1;
                 break;
             }
+            if (match_hotkey(s, sym, s->hk_fullscreen, s->hk_fullscreen_mods)) {
+                if (s->focused_id > 0)
+                    ycomp_view_toggle_fullscreen(s, s->focused_id);
+                handled = 1;
+                break;
+            }
             if (match_hotkey(s, sym, s->hk_restore, s->hk_restore_mods)) {
                 if (s->focused_id > 0)
                     ycomp_view_set_maximized(s, s->focused_id, 0);
@@ -454,11 +460,12 @@ void ycomp_pointer_button_event(struct ycomp_server *s, uint32_t time_msec,
             } else {
                 ycomp_focus_view(s, tv->id);
 
+                double dx = s->cursor->x - s->last_click_x;
+                double dy = s->cursor->y - s->last_click_y;
                 int dbl = (s->last_click_view == tv->id &&
                            s->last_click_button == button &&
                            time_msec - s->last_click_ms < 400 &&
-                           s->cursor->x - s->last_click_x < 6 &&
-                           s->cursor->x - s->last_click_x > -6);
+                           dx < 6 && dx > -6 && dy < 6 && dy > -6);
                 if (dbl) {
                     ycomp_view_toggle_maximized(s, tv->id);
                 } else {

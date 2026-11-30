@@ -1,8 +1,8 @@
-# Yaitso OS 0.3.4 — графическая среда
+# Yaitso OS 0.4.0 — графическая среда
 
 ## Обзор
 
-GUI в Yaitso OS 0.3.4 — опциональный. Состоит из четырёх компонентов,
+GUI в Yaitso OS 0.4.0 — опциональный. Состоит из четырёх компонентов,
 построенных на wlroots 0.18:
 
 - **ycomp** — композитор (~2000 строк)
@@ -78,6 +78,9 @@ UNIX-сокет `$XDG_RUNTIME_DIR/ycomp.sock` (для root — `/run/ycomp.sock`
 | `maximize N` | `ok` | Развернуть окно N |
 | `restore N` | `ok` | Восстановить окно N |
 | `toggle N` | `ok` | Развернуть/восстановить |
+| `fullscreen N` | `ok` | Полный экран |
+| `unfullscreen N` | `ok` | Выйти из полного экрана |
+| `togglefull N` | `ok` | Переключить полный экран |
 | `minimize N` | `ok` | Свернуть окно N |
 | `unminimize N` | `ok` | Показать окно N |
 | `snap N left\|right` | `ok` | Привязать к половине экрана |
@@ -94,6 +97,7 @@ UNIX-сокет `$XDG_RUNTIME_DIR/ycomp.sock` (для root — `/run/ycomp.sock`
 - **Super+Q** — закрыть окно
 - **Super+Shift+Q** — выход
 - **Super+M** — развернуть/восстановить
+- **Super+F** — полный экран/выход из него
 - **Super+Down** — восстановить
 - **Super+Left/Right** — половина экрана
 - **Super+H** — свернуть
