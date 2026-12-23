@@ -1,5 +1,5 @@
 CC      = gcc
-VERSION = 0.4.0
+VERSION = 0.4.1
 CFLAGS  = -Wall -Wextra   -std=c11 -O2 -Iinclude \
           -D_POSIX_C_SOURCE=200809L \
           -DYAITSO_VERSION='"$(VERSION)"'

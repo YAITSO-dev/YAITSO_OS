@@ -1,5 +1,5 @@
 #!/bin/bash
-# Сборка live-ISO Yaitso OS 0.4.0.
+# Сборка live-ISO Yaitso OS 0.4.1.
 #
 # Использование:  sudo build/mkiso.sh           (или KERNEL=... KVER=... build/mkiso.sh)
 #
@@ -15,7 +15,7 @@ set -eu
 DIST_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 ROOTFS="$DIST_DIR/build/rootfs"
 ISODIR="$DIST_DIR/build/iso"
-OUT="$DIST_DIR/yaitso-0.4.0.iso"
+OUT="$DIST_DIR/yaitso-0.4.1.iso"
 KERNEL="${KERNEL:-/boot/vmlinuz}"
 KVER="${KVER:-$(uname -r)}"
 MODDIR="/lib/modules/$KVER"
@@ -468,15 +468,15 @@ mkdir -p "$ISODIR/boot/grub" "$ISODIR/EFI/BOOT"
 cat > "$ISODIR/boot/grub/grub.cfg" <<MKGRUB
 set timeout=3
 set default=0
-menuentry "Yaitso OS 0.4.0 (live)" {
+menuentry "Yaitso OS 0.4.1 (live)" {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200n8 rdinit=/sbin/init video=efifb:off video=simpledrm:off
     initrd /boot/initramfs.gz
 }
-menuentry "Yaitso OS 0.4.0 (verbose)" {
+menuentry "Yaitso OS 0.4.1 (verbose)" {
     linux /boot/vmlinuz console=tty0 console=ttyS0,115200n8 rdinit=/sbin/init video=efifb:off video=simpledrm:off
     initrd /boot/initramfs.gz
 }
-menuentry "Yaitso OS 0.4.0 (install)" {
+menuentry "Yaitso OS 0.4.1 (install)" {
     linux /boot/vmlinuz quiet console=tty0 console=ttyS0,115200n8 rdinit=/sbin/init yaitso.install=1 video=efifb:off video=simpledrm:off
     initrd /boot/initramfs.gz
 }

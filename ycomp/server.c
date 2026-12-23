@@ -34,7 +34,15 @@ int ycomp_server_init(struct ycomp_server *s)
 
     s->renderer = wlr_renderer_autocreate(s->backend);
     if (!s->renderer) return -1;
-    wlr_renderer_init_wl_display(s->renderer, s->display);
+    /* wlr_renderer_init_wl_display создаёт wl_shm и linux-dmabuf. На
+     * DRM+pixman он иногда не может создать глобальный wl_shm
+     * (wl_global_create failed), и тогда ybar/yterm получают «no display».
+     * Явный wl_display_init_shm — надёжный запасной путь. */
+    if (!wlr_renderer_init_wl_display(s->renderer, s->display)) {
+        fprintf(stderr, "ycomp: wl_display init failed, adding wl_shm\n");
+        if (wl_display_init_shm(s->display) != 0)
+            fprintf(stderr, "ycomp: wl_display_init_shm failed\n");
+    }
 
     s->allocator = wlr_allocator_autocreate(s->backend, s->renderer);
     if (!s->allocator) return -1;

@@ -45,6 +45,7 @@ int builtin_welcome(struct yaitso_ctx *c, int argc, char **argv)
     (void)c; (void)argc; (void)argv;
     printf("\n");
     printf("  Добро пожаловать в Yaitso OS %s\n", YAITSO_VERSION);
+    printf("  Привет от мопса Юстика! Он поздравляет вас с Новым годом!\n");
     printf("  help     — список команд\n");
     printf("  yat      — пакетный менеджер\n");
     printf("  svc      — сервисы\n");

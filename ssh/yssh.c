@@ -34,7 +34,7 @@
 #include <openssl/param_build.h>
 
 #ifndef YAITSO_VERSION
-#define YAITSO_VERSION "0.4.0"
+#define YAITSO_VERSION "0.4.1"
 #endif
 
 #define SSH_CLIENT_ID "SSH-2.0-Yaitso_" YAITSO_VERSION

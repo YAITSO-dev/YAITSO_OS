@@ -174,10 +174,12 @@ static void probe_device(struct ycomp_evdev *ed, const char *path)
                 if (ioctl(ed->fd, EVIOCGABS(ABS_X), &info) == 0) {
                     ed->abs_x_min = info.minimum;
                     ed->abs_x_max = info.maximum;
+                    ed->abs_x = info.value;
                 }
                 if (ioctl(ed->fd, EVIOCGABS(ABS_Y), &info) == 0) {
                     ed->abs_y_min = info.minimum;
                     ed->abs_y_max = info.maximum;
+                    ed->abs_y = info.value;
                 }
                 if (ed->abs_x_max > ed->abs_x_min &&
                     ed->abs_y_max > ed->abs_y_min)
@@ -212,13 +214,23 @@ static void flush_buttons(struct ycomp_evdev *ed)
     ed->num_buttons = 0;
 }
 
+/* BTN_TOOL_* сообщают о наличии пера/пальца, а не о нажатии кнопки. */
+static int is_tool_code(uint32_t code)
+{
+    return (code >= BTN_TOOL_PEN && code <= BTN_TOOL_LENS) ||
+           code == BTN_TOOL_QUINTTAP ||
+           (code >= BTN_TOOL_DOUBLETAP && code <= BTN_TOOL_QUADTAP);
+}
+
 static void flush_frame(struct ycomp_evdev *ed)
 {
     if (!ed->is_pointer) return;
 
     if (ed->is_absolute && (ed->have_abs_x || ed->have_abs_y)) {
-        if (!ed->have_abs_x) ed->abs_x = (ed->abs_x_min + ed->abs_x_max) / 2;
-        if (!ed->have_abs_y) ed->abs_y = (ed->abs_y_min + ed->abs_y_max) / 2;
+        /* Недостающая ось сохраняет последнее значение. Ядро присылает
+         * EV_ABS только для изменившихся осей, и подстановка середины
+         * диапазона кидала курсор в центр экрана при движении по другой
+         * оси. Начальные значения взяты из EVIOCGABS в probe_device(). */
 
         double x = (double)(ed->abs_x - ed->abs_x_min) /
                    (double)(ed->abs_x_max - ed->abs_x_min);
@@ -232,9 +244,8 @@ static void flush_frame(struct ycomp_evdev *ed)
         ycomp_pointer_motion_abs(ed->server, now_msec(), x, y);
         ed->have_abs_x = ed->have_abs_y = 0;
     } else if (ed->emulate_abs && (ed->have_abs_x || ed->have_abs_y)) {
-        if (!ed->have_abs_x) ed->abs_x = ed->last_abs_x;
-        if (!ed->have_abs_y) ed->abs_y = ed->last_abs_y;
-
+        /* abs_x/abs_y хранят последние известные координаты пальца:
+         * если ось не менялась, её событие может не прийти. */
         /* Первое касание только запоминает точку: иначе курсор прыгнул бы
          * из старой позиции в место первого касания. */
         if (!ed->have_last_abs) {
@@ -309,6 +320,11 @@ static void handle_event(struct ycomp_evdev *ed, struct input_event *ev)
             if (ev->code == BTN_TOUCH || ev->code == BTN_TOOL_FINGER)
                 if (ev->value == 1)
                     ed->have_last_abs = 0;
+            /* Касание тачпада (BTN_TOUCH) и tool-события — не нажатие
+             * кнопки мыши, клиентам их передавать нельзя. */
+            if (is_tool_code(ev->code) ||
+                (ed->is_touchpad && ev->code == BTN_TOUCH))
+                break;
             if (ev->value != 0 && ev->value != 1) break;
             if (ed->num_buttons < EVDEV_PENDING_BTN) {
                 ed->buttons[ed->num_buttons].code = ev->code;

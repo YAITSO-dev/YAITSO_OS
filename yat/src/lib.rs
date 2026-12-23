@@ -4,7 +4,7 @@ pub mod http;
 pub mod meta;
 pub mod pkg;
 
-pub const VERSION: &str = "0.4.0";
+pub const VERSION: &str = "0.4.1";
 
 pub const REPO_DIR: &str = "/var/lib/yat/repo";
 pub const INSTALLED_DIR: &str = "/var/lib/yat/installed";

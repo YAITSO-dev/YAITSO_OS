@@ -26,11 +26,11 @@ check() {
 echo ">>> smoke-тесты шелла"
 
 out=$("$SHELL_BIN" -c version)
-check "shell version" "Yaitso OS 0.4.0" "$out"
+check "shell version" "Yaitso OS 0.4.1" "$out"
 
 if [ -x "$DIST_DIR/ssh/yssh" ]; then
     out=$("$DIST_DIR/ssh/yssh" -V)
-    check "yssh version" "yssh 0.4.0" "$out"
+    check "yssh version" "yssh 0.4.1" "$out"
 fi
 
 out=$("$SHELL_BIN" -c 'echo hello')

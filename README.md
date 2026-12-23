@@ -1,4 +1,4 @@
-# Yaitso OS 0.4.0
+# Yaitso OS 0.4.1
 
 **Lightweight independent Linux distribution with a custom Wayland compositor, shell, and package manager.**
 
@@ -9,25 +9,25 @@
 ## Download and quick start
 
 The latest ISO image is attached to the
-[Yaitso_0.4.0 release](https://github.com/YAITSO-dev/YAITSO_OS/releases/download/Yaitso_0.4.0/yaitso-0.4.0.iso).
+[Yaitso_0.4.1 release](https://github.com/YAITSO-dev/YAITSO_OS/releases/download/Yaitso_0.4.1/yaitso-0.4.1.iso).
 
 Boot it in QEMU without installing:
 
 ```sh
-qemu-system-x86_64 -m 2048 -smp 2 -cdrom yaitso-0.4.0.iso -boot d -vga std
+qemu-system-x86_64 -m 2048 -smp 2 -cdrom yaitso-0.4.1.iso -boot d -vga std
 ```
 
 If `/dev/kvm` is available, add `-enable-kvm -cpu host` for near-native speed.
 On a Linux host you can also use the helper script:
 
 ```sh
-./run-qemu.sh yaitso-0.4.0.iso          # BIOS
-./run-qemu.sh yaitso-0.4.0.iso uefi     # UEFI
+./run-qemu.sh yaitso-0.4.1.iso          # BIOS
+./run-qemu.sh yaitso-0.4.1.iso uefi     # UEFI
 ```
 
 The live image starts the graphical session automatically: `ycomp` brings up
 the compositor, `ybar` appears at the top of the screen, and `yterm` opens a
-shell. To install, choose **Yaitso OS 0.4.0 (install)** in the GRUB menu or run
+shell. To install, choose **Yaitso OS 0.4.1 (install)** in the GRUB menu or run
 `yaitso-install`; the installer formats the target disk and sets up the
 bootloader, user account, and graphical session.
 
@@ -151,7 +151,7 @@ make test               # smoke and shell tests
 make check              # build everything and run tests
 
 make repo repo-sign     # build and sign packages
-make iso-gui            # create yaitso-0.4.0.iso (sudo only for image steps)
+make iso-gui            # create yaitso-0.4.1.iso (sudo only for image steps)
 make qemu-gui           # boot the ISO in QEMU (VNC on :1)
 ```
 
@@ -160,7 +160,7 @@ stored in the repository; `make` and `make gui` regenerate them.
 
 ### Installing to disk
 
-Boot the ISO, choose **Yaitso OS 0.4.0 (install)** in GRUB, and follow the
+Boot the ISO, choose **Yaitso OS 0.4.1 (install)** in GRUB, and follow the
 prompts. The installer can also be driven non-interactively:
 
 ```sh
@@ -184,6 +184,26 @@ filesystem with LUKS2; the installer then creates a separate unencrypted
 - `yssh`: password/keyboard-interactive authentication only (no public-key
   login yet) and no in-session rekeying
 - The graphical session requires a DRM/KMS device
+
+## What's new in 0.4.1
+
+Yaitso OS 0.4.1 is the final release of 2026. It fixes pointer input in
+`ycomp`, updates the version across every component, and includes a New Year
+greeting from Yustik the pug: he wishes everyone a Happy New Year!
+
+### Pointer fixes (`ycomp`)
+
+- a missing absolute pointer axis (QEMU vmmouse, tablet, touchscreen) now
+  keeps its last value instead of jumping to the middle of the range
+- touchpads keep both axis positions between frames, so the first movement
+  after touching down no longer jumps
+- touchpad `BTN_TOOL_*` and `BTN_TOUCH` events are no longer delivered to
+  clients as mouse button presses
+
+### Other
+
+- Version bumped to 0.4.1 in packages, man pages, and documentation
+- Final release of 2026
 
 ## Changelog 0.4.0
 
